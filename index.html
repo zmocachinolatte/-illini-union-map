@@ -126,6 +126,21 @@
   .original{padding:20px;text-align:center}
   .original img{max-width:100%;height:auto;border:1px solid var(--line)}
   [hidden]{display:none!important}
+  .game-card{padding:20px}
+  .game-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+  .game-head h2{margin:0 0 4px;font-size:22px;color:var(--blue)}
+  .game-head .sub{margin:0;color:var(--storm)}
+  .scores{display:flex;gap:18px;font-size:18px;color:var(--storm);font-variant-numeric:tabular-nums;letter-spacing:.08em}
+  .scores b{color:var(--blue);display:inline-block;min-width:5.2ch}
+  .game-stage{border:1px solid var(--line);border-radius:4px;overflow:hidden;background:#F8FAFC}
+  #game{display:block;width:100%;height:auto;image-rendering:pixelated;touch-action:manipulation;cursor:pointer;outline:none}
+  #game:focus-visible{box-shadow:inset 0 0 0 3px var(--orange)}
+  .game-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+  .gbtn{font-family:Montserrat,sans-serif;font-weight:700;font-size:15px;border:2px solid var(--blue);background:#fff;color:var(--blue);border-radius:4px;padding:10px 20px;cursor:pointer;user-select:none;touch-action:manipulation}
+  .gbtn:active{background:var(--blue);color:#fff}
+  .keys{margin:0 0 0 auto;color:var(--storm);font-size:14px}
+  kbd{font-family:inherit;font-size:12px;border:1px solid #AEB6C4;border-bottom-width:2px;border-radius:3px;padding:1px 6px;background:#fff;color:var(--ink)}
+  @media (max-width:640px){.keys{display:none}.gbtn{flex:1}}
   #view-old{grid-template-columns:1fr;align-items:start}
   .old-map{padding:20px;text-align:center}
   .pair-h{margin:22px 0 10px;font-size:16px;color:var(--blue);text-align:left;border-top:1px solid var(--line);padding-top:16px}
@@ -195,6 +210,7 @@
     <button class="tab" role="tab" id="tab-int" aria-selected="true" aria-controls="view-int">Interactive map</button>
     <button class="tab" role="tab" id="tab-orig" aria-selected="false" aria-controls="view-orig">Original floor plans</button>
     <button class="tab" role="tab" id="tab-old" aria-selected="false" aria-controls="view-old">Old non-color coded map</button>
+    <button class="tab" role="tab" id="tab-game" aria-selected="false" aria-controls="view-game">Squirrel Run 🐿️</button>
     <div class="spacer"></div>
     <button class="btn" onclick="window.print()">Print map</button>
   </div>
@@ -314,6 +330,25 @@
       </table>
       <div class="note"><strong>Color is a cue, not the only cue.</strong> Inherited red-green color blindness affects about <strong>1 in 12 men (8%)</strong> and <strong>1 in 200 women (0.5%)</strong>. On a campus the size of Illinois, that's thousands of students. That's why the new map never relies on color alone: every space also has a text label, a room number and a directory entry, and each stair is named as well as colored.<span class="src">Source: <a href="https://medlineplus.gov/genetics/condition/color-vision-deficiency/" target="_blank" rel="noopener">NIH MedlinePlus Genetics, "Color vision deficiency"</a></span></div>
       <button class="btn" type="button" id="go-int">Open the interactive map →</button>
+    </section>
+  </div>
+  <div class="wrap" id="view-game" role="tabpanel" aria-labelledby="tab-game" hidden style="display:block">
+    <section class="card game-card">
+      <div class="game-head">
+        <div>
+          <h2>Squirrel Run</h2>
+          <p class="sub">Help a Quad squirrel dash across campus. Jump the cones and books, and duck the frisbees.</p>
+        </div>
+        <div class="scores mont"><span>HI <b id="g-hi">00000</b></span><span><b id="g-score">00000</b></span></div>
+      </div>
+      <div class="game-stage">
+        <canvas id="game" width="900" height="260" aria-label="Squirrel Run game. Press Space or tap to jump, Down arrow to duck." tabindex="0"></canvas>
+      </div>
+      <div class="game-controls">
+        <button type="button" class="gbtn" id="g-jump">▲ Jump</button>
+        <button type="button" class="gbtn" id="g-duck">▼ Duck</button>
+        <p class="keys"><kbd>Space</kbd> / <kbd>↑</kbd> jump · <kbd>↓</kbd> duck · or tap the game</p>
+      </div>
     </section>
   </div>
 </main>
@@ -705,16 +740,223 @@ q.addEventListener('input',render);
 document.querySelectorAll('.floorbtn').forEach(b=>b.onclick=()=>{ if(b.dataset.floor!==floor) drawFloor(b.dataset.floor); });
 
 // ============ TABS ============
-const tabs={int:document.getElementById('tab-int'),orig:document.getElementById('tab-orig'),old:document.getElementById('tab-old')};
-const views={int:document.getElementById('view-int'),orig:document.getElementById('view-orig'),old:document.getElementById('view-old')};
+const tabs={int:document.getElementById('tab-int'),orig:document.getElementById('tab-orig'),old:document.getElementById('tab-old'),game:document.getElementById('tab-game')};
+const views={int:document.getElementById('view-int'),orig:document.getElementById('view-orig'),old:document.getElementById('view-old'),game:document.getElementById('view-game')};
 Object.keys(tabs).forEach(k=>tabs[k].onclick=()=>{
   Object.keys(tabs).forEach(j=>{tabs[j].setAttribute('aria-selected',j===k);views[j].hidden=j!==k;});
   if(k==='int') sizeSvg();
+  if(k==='game') setTimeout(()=>document.getElementById('game').focus({preventScroll:true}),0);
 });
 document.getElementById('go-int').onclick=()=>{tabs.int.click();if(floor!=='main')drawFloor('main');window.scrollTo({top:0,behavior:'smooth'});};
 
 const start=(location.hash||'').slice(1);
 drawFloor(FLOORS[start]?start:'main');
+
+// ================= SQUIRREL RUN (original endless runner) =================
+(function(){
+  const cv=document.getElementById('game'), ctx=cv.getContext('2d');
+  const W=900, H=260, GROUND=214, PX=3;
+  const view=document.getElementById('view-game');
+  const scoreEl=document.getElementById('g-score'), hiEl=document.getElementById('g-hi');
+  let hi=0; try{hi=+localStorage.getItem('squirrelRunHi')||0;}catch(e){}
+  const pad=n=>String(Math.floor(n)).padStart(5,'0');
+  hiEl.textContent=pad(hi);
+
+  const PAL={b:'#8A7B6B',d:'#5B4E42',w:'#F2E9DC',k:'#13294B',n:'#3A2E25',o:'#FF5F05',O:'#C84113',s:'#D5DAE3',g:'#707372',
+             r:'#13294B',y:'#FCB316',t:'#007E8E',p:'#F5F2EC',e:'#2B2B2B'};
+  const S=str=>str.trim().split('\n').map(r=>r.trim());
+  const RUN1=S(`
+    ..ddd...............
+    .dbbbd..............
+    dbbbbbd.............
+    dbbdbbd.........d...
+    dbbddbd........dbb..
+    .dbbdbd.......bbbbb.
+    ..dbbbd......bbkbbbn
+    ...dbbbd.....bbbbbbb
+    ....dbbbbbbbbbbbbw..
+    .....dbbbbbbbbbwww..
+    ......bbbbbbbbbww...
+    .......bbbbbbbbb....
+    ........bb....bb....
+    ........b......b....`);
+  const RUN2=RUN1.slice(0,12).concat(S(`
+    .........bb..bb.....
+    ..........b..b......`));
+  const DUCK=S(`
+    ...................d...
+    .dddd.............dbb..
+    dbbbbd...........bbbbb.
+    dbbbbbddbbbbbbbbbbkbbbn
+    .dbbbbbbbbbbbbbbbbbbbbb
+    ..ddbbbbbbbbbbbbbbwww..
+    ....bbbbbbbbbbbbbbww...
+    .....bb.........bb.....`);
+  const DUCK2=DUCK.slice(0,7).concat(['......bb.......bb......']);
+  const CONE=S(`
+    ....oo....
+    ....oo....
+    ...oooo...
+    ...ssss...
+    ...ssss...
+    ..oooooo..
+    ..oooooo..
+    ..oooooo..
+    .ssssssss.
+    .ssssssss.
+    .oooooooo.
+    .oooooooo.
+    OOOOOOOOOO
+    OOOOOOOOOO`);
+  const BOOKS=S(`
+    ..rrrrrrrrrr..
+    ..rppppppppr..
+    ..rrrrrrrrrr..
+    .yyyyyyyyyyy..
+    .yppppppppppy.
+    .yyyyyyyyyyyy.
+    ...tttttttttt.
+    ...tpppppppppt
+    ...tttttttttt.
+    oooooooooooo..
+    oppppppppppo..
+    oooooooooooo..`);
+  const FRIS1=S(`
+    ...oooooo...
+    .oossssssoo.
+    oOOOOOOOOOOo
+    ..OOOOOOOO..`);
+  const FRIS2=S(`
+    ..oooooooo..
+    oossssssssoo
+    .OOOOOOOOOO.
+    ...OOOOOO...`);
+
+  function draw(spr,x,y,px=PX){
+    for(let r=0;r<spr.length;r++) for(let c=0;c<spr[r].length;c++){
+      const k=spr[r][c]; if(k==='.')continue; ctx.fillStyle=PAL[k]; ctx.fillRect(Math.round(x+c*px),Math.round(y+r*px),px,px);
+    }
+  }
+  const sw=s=>s[0].length*PX, sh=s=>s.length*PX;
+
+  let state='ready', speed, score, obs, clouds, pebbles, sq, t, nextGap, last=0, flash=0, raf=null;
+  function reset(){
+    speed=6.5; score=0; obs=[]; t=0; nextGap=380;
+    sq={x:60,y:GROUND-sh(RUN1),vy:0,duck:false,onGround:true};
+    clouds=[{x:200,y:50},{x:520,y:80},{x:780,y:40}];
+    pebbles=Array.from({length:22},()=>({x:Math.random()*W,y:GROUND+6+Math.random()*24,w:Math.random()<.5?3:6}));
+  }
+  reset();
+
+  function jump(){
+    if(state!=='running'){ start(); return; }
+    if(sq.onGround&&!sq.duck){ sq.vy=-12.6; sq.onGround=false; }
+  }
+  function duck(on){ if(state!=='running')return; sq.duck=on; if(on&&!sq.onGround) sq.vy=Math.max(sq.vy,9); }
+  function start(){ if(state==='over'||state==='ready'){ reset(); state='running'; } }
+
+  function spawn(){
+    const r=Math.random();
+    if(score>350&&r<.25){
+      const lvl=[GROUND-sh(FRIS1)-6, GROUND-58, GROUND-96][Math.floor(Math.random()*3)];
+      obs.push({type:'fris',x:W+20,y:lvl,w:sw(FRIS1),h:sh(FRIS1)});
+    } else if(r<.62){
+      const n=score>200&&Math.random()<.35?2:1;
+      for(let i=0;i<n;i++) obs.push({type:'cone',x:W+20+i*sw(CONE)*0.9,y:GROUND-sh(CONE),w:sw(CONE),h:sh(CONE)});
+    } else obs.push({type:'books',x:W+20,y:GROUND-sh(BOOKS),w:sw(BOOKS),h:sh(BOOKS)});
+    nextGap=Math.max(260, 300+Math.random()*320 + speed*14);
+  }
+
+  function hit(a,b){ return a.x<b.x+b.w && a.x+a.w>b.x && a.y<b.y+b.h && a.y+a.h>b.y; }
+
+  function update(dt){
+    const k=dt/16.67;
+    t+=dt; score+=speed*k*0.16; speed=Math.min(15,6.5+score/260);
+    // squirrel
+    sq.vy+=0.62*k; sq.y+=sq.vy*k;
+    const hNow=sq.duck&&sq.onGround?sh(DUCK):sh(RUN1);
+    if(sq.y>=GROUND-hNow){ sq.y=GROUND-hNow; sq.vy=0; sq.onGround=true; }
+    // obstacles
+    obs.forEach(o=>o.x-=speed*k*(o.type==='fris'?1.12:1));
+    obs=obs.filter(o=>o.x+o.w>-20);
+    const lastOb=obs[obs.length-1];
+    if(!lastOb||W-lastOb.x>nextGap) spawn();
+    clouds.forEach(c=>{c.x-=speed*k*.18; if(c.x<-80){c.x=W+Math.random()*200;c.y=30+Math.random()*70;}});
+    pebbles.forEach(p=>{p.x-=speed*k; if(p.x<-6){p.x=W+Math.random()*40;}});
+    // collision (forgiving hitbox)
+    const ducking=sq.duck&&sq.onGround, spr=ducking?DUCK:RUN1;
+    const box={x:sq.x+(ducking?6:18),y:sq.y+(ducking?4:6),w:sw(spr)-(ducking?12:26),h:sh(spr)-(ducking?6:10)};
+    for(const o of obs){ if(hit(box,{x:o.x+4,y:o.y+3,w:o.w-8,h:o.h-5})){ gameOver(); break; } }
+    if(Math.floor(score)%100===0&&score>1&&flash<=0) flash=500;
+    if(flash>0) flash-=dt;
+  }
+  function gameOver(){
+    state='over';
+    if(score>hi){ hi=Math.floor(score); try{localStorage.setItem('squirrelRunHi',hi);}catch(e){} hiEl.textContent=pad(hi); }
+  }
+
+  function render(){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle='#F8FAFC'; ctx.fillRect(0,0,W,H);
+    // clouds
+    ctx.fillStyle='#DCE6F4';
+    clouds.forEach(c=>{ctx.fillRect(c.x,c.y,54,9);ctx.fillRect(c.x+12,c.y-9,27,9);ctx.fillRect(c.x+6,c.y+9,42,3);});
+    // ground
+    ctx.fillStyle='#13294B'; ctx.fillRect(0,GROUND,W,3);
+    ctx.fillStyle='#FF5F05'; ctx.fillRect(0,GROUND+3,W,2);
+    ctx.fillStyle='#A9AEB7'; pebbles.forEach(p=>ctx.fillRect(p.x,p.y,p.w,3));
+    // obstacles
+    obs.forEach(o=>{
+      if(o.type==='cone') draw(CONE,o.x,o.y);
+      else if(o.type==='books') draw(BOOKS,o.x,o.y);
+      else draw(Math.floor(t/120)%2?FRIS1:FRIS2,o.x,o.y);
+    });
+    // squirrel
+    const ducking=sq.duck&&sq.onGround, frame=Math.floor(t/90)%2;
+    let spr=ducking?(frame?DUCK:DUCK2):(!sq.onGround?RUN1:(frame?RUN1:RUN2));
+    if(state==='ready') spr=RUN1;
+    draw(spr,sq.x,sq.y);
+    // score
+    const showScore=!(flash>0&&Math.floor(flash/100)%2);
+    scoreEl.textContent=showScore?pad(score):'';
+    // overlays
+    if(state!=='running'){
+      ctx.fillStyle='rgba(19,41,75,.82)'; ctx.font='800 26px Montserrat, system-ui, sans-serif'; ctx.textAlign='center';
+      ctx.fillText(state==='ready'?'SQUIRREL RUN':'GAME OVER', W/2, 92);
+      ctx.font='600 16px "Source Sans 3", system-ui, sans-serif'; ctx.fillStyle='#707372';
+      ctx.fillText(state==='ready'?'Press Space or tap to start':'Press Space or tap to run again', W/2, 120);
+      if(state==='over'){ // restart icon
+        ctx.strokeStyle='#FF5F05'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(W/2,158,15,-0.3,Math.PI*1.6); ctx.stroke();
+        ctx.fillStyle='#FF5F05'; ctx.beginPath(); ctx.moveTo(W/2+15,142); ctx.lineTo(W/2+23,156); ctx.lineTo(W/2+7,156); ctx.fill();
+      }
+      ctx.textAlign='left';
+    }
+  }
+
+  function loop(now){
+    raf=requestAnimationFrame(loop);
+    if(view.hidden){ last=now; return; }
+    const dt=Math.min(40,now-(last||now)); last=now;
+    if(state==='running') update(dt); else t+=dt;
+    render();
+  }
+  raf=requestAnimationFrame(loop);
+
+  // ---- input ----
+  window.addEventListener('keydown',e=>{
+    if(view.hidden) return;
+    if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA') return;
+    if(e.code==='Space'||e.code==='ArrowUp'||e.code==='KeyW'){ e.preventDefault(); if(!e.repeat) jump(); }
+    else if(e.code==='ArrowDown'||e.code==='KeyS'){ e.preventDefault(); duck(true); }
+  });
+  window.addEventListener('keyup',e=>{ if(e.code==='ArrowDown'||e.code==='KeyS') duck(false); });
+  cv.addEventListener('pointerdown',e=>{ e.preventDefault(); jump(); });
+  document.getElementById('g-jump').addEventListener('pointerdown',e=>{e.preventDefault();jump();});
+  const db=document.getElementById('g-duck');
+  db.addEventListener('pointerdown',e=>{e.preventDefault();duck(true);});
+  ['pointerup','pointerleave','pointercancel'].forEach(ev=>db.addEventListener(ev,()=>duck(false)));
+  // pause into "ready" style when leaving the tab mid-run? keep state; loop simply idles while hidden.
+})();
 </script>
 </body>
 </html>
