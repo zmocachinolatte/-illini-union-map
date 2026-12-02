@@ -1,2 +1,2 @@
 # -illini-union-map
-exactly what it sounds like
+site being updated, please wait
